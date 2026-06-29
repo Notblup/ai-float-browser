@@ -1,0 +1,59 @@
+{
+  "name": "ai-float-browser",
+  "version": "0.1.0",
+  "description": "A tiny always-on-top browser that lets you open your favorite AI chat apps with a global shortcut.",
+  "main": "src/main.js",
+  "license": "MIT",
+  "author": "",
+  "private": false,
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win portable --publish never",
+    "dist:mac": "electron-builder --mac zip --publish never"
+  },
+  "keywords": [
+    "electron",
+    "ai",
+    "chatgpt",
+    "floating-browser",
+    "always-on-top"
+  ],
+  "devDependencies": {
+    "electron": "^42.5.0",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "dev.anmol.ai-float-browser",
+    "productName": "AI Float Browser",
+    "files": [
+      "src/**/*",
+      "package.json",
+      "README.md",
+      "LICENSE"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "${productName}-${version}-${arch}.${ext}"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "zip",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "artifactName": "${productName}-${version}-mac-${arch}.${ext}",
+      "category": "public.app-category.productivity"
+    }
+  }
+}
