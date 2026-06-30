@@ -8,7 +8,7 @@ on:
 
 jobs:
   windows:
-    name: Windows portable exe
+    name: Windows installer
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -20,11 +20,11 @@ jobs:
       - run: npm run dist
       - uses: actions/upload-artifact@v4
         with:
-          name: ai-float-browser-windows
+          name: ai-float-browser-windows-installer
           path: dist/*.exe
 
   mac:
-    name: macOS zip
+    name: macOS installer
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -36,5 +36,5 @@ jobs:
       - run: npm run dist:mac
       - uses: actions/upload-artifact@v4
         with:
-          name: ai-float-browser-mac
-          path: dist/*mac*.zip
+          name: ai-float-browser-mac-installer
+          path: dist/*.dmg

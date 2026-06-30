@@ -9,7 +9,9 @@ Bring ChatGPT, Claude, Gemini, or Perplexity up with `Alt+C` without leaving you
 - Opens a mobile-width frameless transparent overlay at `420x720`
 - Loads ChatGPT by default
 - Switches between ChatGPT, Claude, Gemini, and Perplexity
+- Adds an in-window switcher button for changing AI providers from the frameless overlay
 - Toggles always-on-top behavior
+- Optionally opens automatically when you sign in
 - Remembers window size and position
 - Adds a tray icon with provider and window controls
 - Hides the window with `Esc`
@@ -53,6 +55,12 @@ npm start
 ```
 
 Build the Windows portable exe:
+
+```bash
+npm run dist:portable
+```
+
+Build the Windows installer:
 
 ```bash
 npm run dist

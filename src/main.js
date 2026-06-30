@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, Tray, globalShortcut, nativeImage } = require("electron");
+const { app, BrowserWindow, Menu, Tray, globalShortcut, nativeImage, screen } = require("electron");
 const fs = require("fs");
 const path = require("path");
 
@@ -338,6 +338,7 @@ function loadState() {
     return {
       provider: PROVIDERS[parsedState.provider] ? parsedState.provider : "chatgpt",
       alwaysOnTop: typeof parsedState.alwaysOnTop === "boolean" ? parsedState.alwaysOnTop : true,
+      openAtLogin: typeof parsedState.openAtLogin === "boolean" ? parsedState.openAtLogin : false,
       floatingChatgptLayout: typeof parsedState.floatingChatgptLayout === "boolean"
         ? parsedState.floatingChatgptLayout
         : true,
@@ -347,6 +348,7 @@ function loadState() {
     return {
       provider: "chatgpt",
       alwaysOnTop: true,
+      openAtLogin: false,
       floatingChatgptLayout: true,
       bounds: DEFAULT_BOUNDS
     };
@@ -366,8 +368,282 @@ function saveState() {
   fs.writeFileSync(statePath(), JSON.stringify(state, null, 2));
 }
 
+function boundsOverlap(first, second) {
+  return first.x < second.x + second.width
+    && first.x + first.width > second.x
+    && first.y < second.y + second.height
+    && first.y + first.height > second.y;
+}
+
+function visibleWindowBounds(bounds) {
+  const normalizedBounds = {
+    ...DEFAULT_BOUNDS,
+    ...bounds,
+    width: Math.max(320, bounds.width || DEFAULT_BOUNDS.width),
+    height: Math.max(420, bounds.height || DEFAULT_BOUNDS.height)
+  };
+
+  const isVisible = screen.getAllDisplays().some((display) => (
+    boundsOverlap(normalizedBounds, display.workArea)
+  ));
+
+  if (isVisible) {
+    return normalizedBounds;
+  }
+
+  const workArea = screen.getPrimaryDisplay().workArea;
+
+  return {
+    width: DEFAULT_BOUNDS.width,
+    height: DEFAULT_BOUNDS.height,
+    x: Math.round(workArea.x + (workArea.width - DEFAULT_BOUNDS.width) / 2),
+    y: Math.round(workArea.y + (workArea.height - DEFAULT_BOUNDS.height) / 2)
+  };
+}
+
 function currentProvider() {
   return PROVIDERS[state.provider] || PROVIDERS.chatgpt;
+}
+
+function startupSettings() {
+  const settings = {
+    openAtLogin: state.openAtLogin,
+    path: process.execPath
+  };
+
+  if (!app.isPackaged) {
+    settings.args = [app.getAppPath()];
+  }
+
+  return settings;
+}
+
+function applyStartupSetting() {
+  try {
+    app.setLoginItemSettings(startupSettings());
+  } catch {
+    // Some environments do not allow editing login items; keep the app usable.
+  }
+}
+
+function providerFromUrl(url) {
+  try {
+    const { hostname } = new URL(url);
+
+    return Object.entries(PROVIDERS).find(([, provider]) => {
+      const providerHostname = new URL(provider.url).hostname;
+      return hostname === providerHostname || hostname.endsWith(`.${providerHostname}`);
+    })?.[0] || "";
+  } catch {
+    return "";
+  }
+}
+
+function syncProviderFromUrl(url) {
+  const providerId = providerFromUrl(url);
+
+  if (!providerId || providerId === state.provider) {
+    return;
+  }
+
+  state.provider = providerId;
+  saveState();
+
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.setTitle(`AI Float Browser - ${currentProvider().label}`);
+  }
+
+  Menu.setApplicationMenu(createAppMenu());
+  updateTrayMenu();
+}
+
+function providerSwitcherScript() {
+  return `
+    (() => {
+      const providers = ${JSON.stringify(PROVIDERS)};
+      const activeProviderId = ${JSON.stringify(state.provider)};
+      const root = document.documentElement;
+      const styleId = "ai-float-provider-switcher-style";
+      const switcherId = "ai-float-provider-switcher";
+      const css = \`
+        html [data-ai-float-provider-switcher] {
+          position: fixed !important;
+          top: 12px !important;
+          right: 12px !important;
+          z-index: 2147483300 !important;
+          display: flex !important;
+          flex-direction: column !important;
+          align-items: flex-end !important;
+          gap: 8px !important;
+          color: #202124 !important;
+          font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
+          pointer-events: none !important;
+        }
+
+        html [data-ai-float-provider-button],
+        html [data-ai-float-provider-option] {
+          border: 1px solid rgba(32, 33, 36, 0.14) !important;
+          background: rgba(255, 255, 255, 0.92) !important;
+          color: #202124 !important;
+          box-shadow: 0 14px 34px rgba(24, 28, 33, 0.16), 0 4px 12px rgba(24, 28, 33, 0.08) !important;
+          backdrop-filter: blur(18px) !important;
+          cursor: pointer !important;
+          font: 650 13px/1 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
+          letter-spacing: 0 !important;
+          pointer-events: auto !important;
+        }
+
+        html [data-ai-float-provider-button] {
+          width: 48px !important;
+          height: 48px !important;
+          border-radius: 999px !important;
+          display: grid !important;
+          place-items: center !important;
+          padding: 0 !important;
+        }
+
+        html [data-ai-float-provider-menu] {
+          display: none !important;
+          min-width: 172px !important;
+          padding: 6px !important;
+          border-radius: 18px !important;
+          background: rgba(255, 255, 255, 0.94) !important;
+          border: 1px solid rgba(32, 33, 36, 0.12) !important;
+          box-shadow: 0 18px 42px rgba(24, 28, 33, 0.18), 0 5px 16px rgba(24, 28, 33, 0.1) !important;
+          backdrop-filter: blur(18px) !important;
+          pointer-events: auto !important;
+        }
+
+        html.ai-float-provider-open [data-ai-float-provider-menu] {
+          display: flex !important;
+          flex-direction: column !important;
+          gap: 4px !important;
+        }
+
+        html [data-ai-float-provider-option] {
+          width: 100% !important;
+          min-height: 38px !important;
+          border-radius: 12px !important;
+          box-shadow: none !important;
+          display: flex !important;
+          align-items: center !important;
+          justify-content: space-between !important;
+          gap: 12px !important;
+          padding: 0 10px !important;
+          text-align: left !important;
+        }
+
+        html [data-ai-float-provider-option]:hover,
+        html [data-ai-float-provider-option][aria-current="true"] {
+          background: rgba(32, 33, 36, 0.08) !important;
+        }
+
+        html [data-ai-float-provider-option] span {
+          min-width: 0 !important;
+          overflow: hidden !important;
+          text-overflow: ellipsis !important;
+          white-space: nowrap !important;
+        }
+
+        html [data-ai-float-provider-option] strong {
+          width: 8px !important;
+          height: 8px !important;
+          border-radius: 999px !important;
+          background: #0b57d0 !important;
+          opacity: 0 !important;
+          flex: 0 0 auto !important;
+        }
+
+        html [data-ai-float-provider-option][aria-current="true"] strong {
+          opacity: 1 !important;
+        }
+      \`;
+
+      let style = document.getElementById(styleId);
+      if (!style) {
+        style = document.createElement("style");
+        style.id = styleId;
+        document.head.appendChild(style);
+      }
+      style.textContent = css;
+
+      let switcher = document.getElementById(switcherId);
+      if (!switcher) {
+        switcher = document.createElement("div");
+        switcher.id = switcherId;
+        switcher.setAttribute("data-ai-float-provider-switcher", "true");
+        document.body.appendChild(switcher);
+      }
+
+      const activeProvider = providers[activeProviderId] || providers.chatgpt;
+      const initials = (activeProvider.label || "?")
+        .split(/\\s+/)
+        .map((part) => part[0])
+        .join("")
+        .slice(0, 2)
+        .toUpperCase();
+
+      switcher.replaceChildren();
+
+      const button = document.createElement("button");
+      button.type = "button";
+      button.title = "Switch AI model";
+      button.setAttribute("aria-label", "Switch AI model");
+      button.setAttribute("aria-expanded", String(root.classList.contains("ai-float-provider-open")));
+      button.setAttribute("data-ai-float-provider-button", "true");
+      button.textContent = initials;
+
+      const menu = document.createElement("div");
+      menu.setAttribute("data-ai-float-provider-menu", "true");
+      menu.setAttribute("role", "menu");
+
+      for (const [id, provider] of Object.entries(providers)) {
+        const option = document.createElement("button");
+        option.type = "button";
+        option.setAttribute("data-ai-float-provider-option", id);
+        option.setAttribute("role", "menuitem");
+        option.setAttribute("aria-current", String(id === activeProviderId));
+        option.title = provider.label;
+
+        const label = document.createElement("span");
+        label.textContent = provider.label;
+
+        const marker = document.createElement("strong");
+        marker.setAttribute("aria-hidden", "true");
+
+        option.append(label, marker);
+        option.addEventListener("click", () => {
+          root.classList.remove("ai-float-provider-open");
+
+          if (id !== activeProviderId) {
+            window.location.href = provider.url;
+          }
+        });
+
+        menu.appendChild(option);
+      }
+
+      button.addEventListener("click", () => {
+        const isOpen = root.classList.toggle("ai-float-provider-open");
+        button.setAttribute("aria-expanded", String(isOpen));
+      });
+
+      if (window.__aiFloatProviderOutsideClick) {
+        document.removeEventListener("click", window.__aiFloatProviderOutsideClick, true);
+      }
+
+      window.__aiFloatProviderOutsideClick = (event) => {
+        if (!event.target.closest("#" + switcherId)) {
+          root.classList.remove("ai-float-provider-open");
+          button.setAttribute("aria-expanded", "false");
+        }
+      };
+
+      document.addEventListener("click", window.__aiFloatProviderOutsideClick, true);
+
+      switcher.append(button, menu);
+    })();
+  `;
 }
 
 function chatgptFloatingLayoutScript(enabled) {
@@ -766,6 +1042,87 @@ function applySitePresentation() {
   mainWindow.webContents.executeJavaScript(script).catch(() => {
     // Some provider pages block early injection during navigation. The next load event retries it.
   });
+
+  mainWindow.webContents.executeJavaScript(providerSwitcherScript()).catch(() => {
+    // Some provider pages block early injection during navigation. The next load event retries it.
+  });
+}
+
+function providerLoadErrorHtml(provider, errorDescription) {
+  return `
+    <!doctype html>
+    <html>
+      <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>AI Float Browser</title>
+        <style>
+          html,
+          body {
+            min-height: 100%;
+            margin: 0;
+            background: #f8fafc;
+            color: #202124;
+            font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+          }
+
+          body {
+            display: grid;
+            place-items: center;
+            padding: 24px;
+            box-sizing: border-box;
+          }
+
+          main {
+            width: min(100%, 320px);
+          }
+
+          h1 {
+            margin: 0 0 10px;
+            font-size: 18px;
+            line-height: 1.2;
+          }
+
+          p {
+            margin: 0 0 16px;
+            color: rgba(32, 33, 36, 0.72);
+            font-size: 13px;
+            line-height: 1.45;
+          }
+
+          button {
+            width: 100%;
+            min-height: 40px;
+            border: 0;
+            border-radius: 12px;
+            background: #202124;
+            color: #fff;
+            cursor: pointer;
+            font: 650 13px/1 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+          }
+        </style>
+      </head>
+      <body>
+        <main>
+          <h1>${provider.label} did not load</h1>
+          <p>${errorDescription || "The page failed to load. Check your connection, then try again."}</p>
+          <button type="button" onclick="location.href = ${JSON.stringify(provider.url)}">Try again</button>
+        </main>
+      </body>
+    </html>
+  `;
+}
+
+function showProviderLoadError(errorDescription) {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    return;
+  }
+
+  mainWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(
+    providerLoadErrorHtml(currentProvider(), errorDescription)
+  )}`);
+  mainWindow.show();
+  mainWindow.focus();
 }
 
 function createTrayIcon() {
@@ -804,6 +1161,12 @@ function updateTrayMenu() {
       type: "checkbox",
       checked: state.alwaysOnTop,
       click: toggleAlwaysOnTop
+    },
+    {
+      label: "Open on Startup",
+      type: "checkbox",
+      checked: state.openAtLogin,
+      click: toggleOpenAtLogin
     },
     {
       label: "Floating ChatGPT Layout",
@@ -857,6 +1220,12 @@ function createAppMenu() {
           click: toggleAlwaysOnTop
         },
         {
+          label: "Open on Startup",
+          type: "checkbox",
+          checked: state.openAtLogin,
+          click: toggleOpenAtLogin
+        },
+        {
           label: "Floating ChatGPT Layout",
           type: "checkbox",
           enabled: state.provider === "chatgpt",
@@ -905,15 +1274,15 @@ function createAppMenu() {
 function createWindow() {
   mainWindow = new BrowserWindow({
     ...DEFAULT_BOUNDS,
-    ...state.bounds,
+    ...visibleWindowBounds(state.bounds || DEFAULT_BOUNDS),
     title: `AI Float Browser - ${currentProvider().label}`,
     alwaysOnTop: state.alwaysOnTop,
     autoHideMenuBar: true,
-    backgroundColor: "#00000000",
+    backgroundColor: "#f8fafc",
     frame: false,
     hasShadow: false,
     show: false,
-    transparent: true,
+    transparent: false,
     webPreferences: {
       partition: "persist:ai-float-browser",
       nodeIntegration: false,
@@ -942,7 +1311,21 @@ function createWindow() {
   mainWindow.on("show", updateTrayMenu);
 
   mainWindow.webContents.on("did-finish-load", applySitePresentation);
-  mainWindow.webContents.on("did-navigate-in-page", applySitePresentation);
+  mainWindow.webContents.on("did-fail-load", (_event, errorCode, errorDescription, validatedUrl, isMainFrame) => {
+    if (!isMainFrame || errorCode === -3 || validatedUrl.startsWith("data:")) {
+      return;
+    }
+
+    showProviderLoadError(errorDescription);
+  });
+  mainWindow.webContents.on("did-navigate", (_event, url) => {
+    syncProviderFromUrl(url);
+    applySitePresentation();
+  });
+  mainWindow.webContents.on("did-navigate-in-page", (_event, url) => {
+    syncProviderFromUrl(url);
+    applySitePresentation();
+  });
 
   mainWindow.webContents.on("before-input-event", (event, input) => {
     if (input.key === "Escape" && input.type === "keyDown") {
@@ -990,6 +1373,15 @@ function toggleAlwaysOnTop() {
   updateTrayMenu();
 }
 
+function toggleOpenAtLogin() {
+  state.openAtLogin = !state.openAtLogin;
+
+  applyStartupSetting();
+  saveState();
+  Menu.setApplicationMenu(createAppMenu());
+  updateTrayMenu();
+}
+
 function showWindow() {
   if (!mainWindow || mainWindow.isDestroyed()) {
     createWindow();
@@ -1026,6 +1418,7 @@ if (!gotLock) {
 
   app.whenReady().then(() => {
     state = loadState();
+    applyStartupSetting();
 
     createWindow();
     tray = new Tray(createTrayIcon());

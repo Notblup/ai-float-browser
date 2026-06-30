@@ -8,8 +8,10 @@
   "private": false,
   "scripts": {
     "start": "electron .",
-    "dist": "electron-builder --win portable --publish never",
-    "dist:mac": "electron-builder --mac zip --publish never"
+    "dist": "electron-builder --win nsis --publish never",
+    "dist:portable": "electron-builder --win portable --publish never",
+    "dist:mac": "electron-builder --mac dmg --publish never",
+    "dist:mac:zip": "electron-builder --mac zip --publish never"
   },
   "keywords": [
     "electron",
@@ -34,25 +36,32 @@
     "win": {
       "target": [
         {
-          "target": "portable",
+          "target": "nsis",
           "arch": [
             "x64"
           ]
         }
       ],
-      "artifactName": "${productName}-${version}-${arch}.${ext}"
+      "artifactName": "${productName} Setup ${version}-${arch}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "AI Float Browser"
     },
     "mac": {
       "target": [
         {
-          "target": "zip",
+          "target": "dmg",
           "arch": [
             "x64",
             "arm64"
           ]
         }
       ],
-      "artifactName": "${productName}-${version}-mac-${arch}.${ext}",
+      "artifactName": "${productName} Setup ${version}-mac-${arch}.${ext}",
       "category": "public.app-category.productivity"
     }
   }
