@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, Tray, globalShortcut, nativeImage, screen } = require("electron");
+const { app, BrowserWindow, Menu, Tray, globalShortcut, nativeImage, screen, shell } = require("electron");
 const fs = require("fs");
 const path = require("path");
 
@@ -6,6 +6,8 @@ const DEFAULT_BOUNDS = {
   width: 420,
   height: 720
 };
+
+const DESKTOP_CHROME_USER_AGENT = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.versions.chrome} Safari/537.36`;
 
 const PROVIDERS = {
   chatgpt: {
@@ -1048,6 +1050,40 @@ function applySitePresentation() {
   });
 }
 
+function loadProviderUrl(url = currentProvider().url) {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    return;
+  }
+
+  mainWindow.webContents.setUserAgent(DESKTOP_CHROME_USER_AGENT);
+  mainWindow.loadURL(url, {
+    userAgent: DESKTOP_CHROME_USER_AGENT
+  });
+}
+
+function openCurrentProviderExternally() {
+  const url = mainWindow && !mainWindow.isDestroyed()
+    ? mainWindow.webContents.getURL() || currentProvider().url
+    : currentProvider().url;
+
+  shell.openExternal(url).catch(() => {});
+}
+
+function authPopupOptions() {
+  return {
+    width: 520,
+    height: 720,
+    autoHideMenuBar: true,
+    backgroundColor: "#f8fafc",
+    webPreferences: {
+      partition: "persist:ai-float-browser",
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true
+    }
+  };
+}
+
 function providerLoadErrorHtml(provider, errorDescription) {
   return `
     <!doctype html>
@@ -1169,6 +1205,10 @@ function updateTrayMenu() {
       click: toggleOpenAtLogin
     },
     {
+      label: "Open Current Page in Browser",
+      click: openCurrentProviderExternally
+    },
+    {
       label: "Floating ChatGPT Layout",
       type: "checkbox",
       enabled: state.provider === "chatgpt",
@@ -1224,6 +1264,10 @@ function createAppMenu() {
           type: "checkbox",
           checked: state.openAtLogin,
           click: toggleOpenAtLogin
+        },
+        {
+          label: "Open Current Page in Browser",
+          click: openCurrentProviderExternally
         },
         {
           label: "Floating ChatGPT Layout",
@@ -1291,7 +1335,7 @@ function createWindow() {
     }
   });
 
-  mainWindow.loadURL(currentProvider().url);
+  loadProviderUrl();
 
   mainWindow.once("ready-to-show", () => {
     mainWindow.show();
@@ -1309,6 +1353,15 @@ function createWindow() {
   mainWindow.on("resized", saveState);
   mainWindow.on("hide", updateTrayMenu);
   mainWindow.on("show", updateTrayMenu);
+
+  mainWindow.webContents.setWindowOpenHandler(() => ({
+    action: "allow",
+    overrideBrowserWindowOptions: authPopupOptions()
+  }));
+
+  mainWindow.webContents.on("did-create-window", (childWindow) => {
+    childWindow.webContents.setUserAgent(DESKTOP_CHROME_USER_AGENT);
+  });
 
   mainWindow.webContents.on("did-finish-load", applySitePresentation);
   mainWindow.webContents.on("did-fail-load", (_event, errorCode, errorDescription, validatedUrl, isMainFrame) => {
@@ -1345,7 +1398,7 @@ function switchProvider(providerId) {
 
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.setTitle(`AI Float Browser - ${currentProvider().label}`);
-    mainWindow.loadURL(currentProvider().url);
+    loadProviderUrl();
   }
 
   Menu.setApplicationMenu(createAppMenu());

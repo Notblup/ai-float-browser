@@ -14,6 +14,7 @@ Bring ChatGPT, Claude, Gemini, or Perplexity up with `Alt+C` without leaving you
 - Optionally opens automatically when you sign in
 - Remembers window size and position
 - Adds a tray icon with provider and window controls
+- Uses a Chrome-like browser identity for provider login flows
 - Hides the window with `Esc`
 - Lets users log in normally through the official websites
 - Applies an optional floating ChatGPT layout that separates the input composer and responses into rounded floating panels
